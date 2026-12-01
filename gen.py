@@ -59,13 +59,49 @@ def gql(query, variables):
         return out["data"]
     raise SystemExit("GraphQL kept failing")
 
+# The three comment connections and the node fields each one needs.
+CONNS = {
+    "comments": "createdAt",
+    "reviews": "submittedAt body",
+    "reviewThreads": "comments(first: 1) { nodes { createdAt } }",
+}
 PR_FIELDS = """
   number title createdAt mergedAt isDraft additions deletions
   author { login }
-  comments(first: 50) { totalCount nodes { createdAt } }
-  reviews(first: 50) { totalCount nodes { submittedAt body } }
-  reviewThreads(first: 50) { totalCount nodes { comments(first: 1) { nodes { createdAt } } } }
-"""
+""" + "".join(f"  {c}(first: 50) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ {f} }} }}\n"
+              for c, f in CONNS.items())
+
+PAGE = """
+query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  rateLimit { cost remaining }
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    %s(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { %s } }
+  } }
+}"""
+
+PR_QUERY = """
+query($owner: String!, $name: String!, $number: Int!) {
+  rateLimit { cost remaining }
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) { %s } }
+}""" % PR_FIELDS
+
+def complete(repo, n):
+    """Fetch the rest of any comment connection that has more than one page."""
+    for conn, fields in CONNS.items():
+        c = n[conn]
+        while c["pageInfo"]["hasNextPage"]:
+            d = gql(PAGE % (conn, fields), {"owner": ORG, "name": repo, "number": n["number"],
+                                            "after": c["pageInfo"]["endCursor"]})
+            COST[0] += d["rateLimit"]["cost"]
+            more = d["repository"]["pullRequest"][conn]
+            c["nodes"] += more["nodes"]
+            c["pageInfo"] = more["pageInfo"]
+    return n
+
+def fetch_pr(repo, number):
+    d = gql(PR_QUERY, {"owner": ORG, "name": repo, "number": number})
+    COST[0] += d["rateLimit"]["cost"]
+    return complete(repo, d["repository"]["pullRequest"])
 
 SEARCH = """
 query($q: String!, $after: String) {
@@ -103,14 +139,19 @@ def merged_record(n):
     c += sum(before(x["submittedAt"]) and bool(x["body"].strip()) for x in n["reviews"]["nodes"])
     c += sum(bool(t["comments"]["nodes"]) and before(t["comments"]["nodes"][0]["createdAt"])
              for t in n["reviewThreads"]["nodes"])
+    # v 2: every comment page counted (v 1 records stopped at the first 100).
     return {"n": n["number"], "o": n["createdAt"], "m": m,
             "l": n["additions"] + n["deletions"], "c": c,
-            "a": (n["author"] or {}).get("login", "ghost")}
+            "a": (n["author"] or {}).get("login", "ghost"), "v": 2}
 
 def collect(repo, now, prev):
     start = now - dt.timedelta(days=DAYS)
     stamp = lambda t: t.isoformat().replace("+00:00", "Z")
     kept = [r for r in prev.get("merged", []) if r["m"] >= stamp(start)]
+    # Records from before full paging may have stopped at 100 items per
+    # connection; refetch the ones near that bound once.
+    kept = [merged_record(fetch_pr(repo, r["n"])) if r.get("v", 1) < 2 and r["c"] >= 40 else r
+            for r in kept]
     skipped = [s for s in prev.get("skippedPrs", []) if s[1] >= stamp(start)]
     if kept:
         # Re-fetch the last two days of the previous run too: search can lag.
@@ -128,7 +169,7 @@ def collect(repo, now, prev):
             if SKIP_TITLE.match(n["title"]):
                 skipped.append([n["number"], n["mergedAt"]])
             else:
-                merged.append(merged_record(n))
+                merged.append(merged_record(complete(repo, n)))
         day = end
     merged = sorted({r["n"]: r for r in kept + merged}.values(), key=lambda r: r["m"])
     skipped = sorted({s[0]: s for s in skipped}.values(), key=lambda s: s[1])
