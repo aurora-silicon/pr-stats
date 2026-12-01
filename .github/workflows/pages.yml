@@ -1,0 +1,47 @@
+name: Publish PR stats
+
+# Regenerates site/data/prs.json from the GitHub API and deploys the site to
+# GitHub Pages: daily, on a push to main, or by hand.
+on:
+  schedule:
+    - cron: '17 18 * * *'   # 04:17 AEST
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: pages
+        uses: actions/configure-pages@v5
+      # Merged PRs don't change: start from the published data and fetch only
+      # newer merges. The first deploy starts from seed/prs.json.
+      - name: Collect PR stats
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PREV_URL: ${{ steps.pages.outputs.base_url }}/data/prs.json
+        run: |
+          curl -fsSL --retry 3 "$PREV_URL" -o prev.json || cp seed/prs.json prev.json
+          python3 -I gen.py --prev prev.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

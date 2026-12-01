@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="description" content="Pull request size, review comments and time to merge across Aurora Silicon repositories, last 30 days.">
+  <title>PR stats · Aurora Silicon</title>
+  <link rel="stylesheet" href="./style.css?v=1">
+  <script src="./app.js?v=1" type="module"></script>
+</head>
+<body>
+  <div class="viz-root">
+    <header class="masthead">
+      <div class="frame masthead-inner">
+        <a class="brand" href="https://aurorasilicon.org">Aurora Silicon</a>
+        <span class="divider" aria-hidden="true">/</span>
+        <a class="product" href="./">PRs</a>
+        <a class="repo-link" href="https://github.com/aurora-silicon/pr-stats">GitHub</a>
+      </div>
+    </header>
+    <main class="frame">
+      <section class="intro">
+        <h1>Pull requests, last 30 days</h1>
+        <p id="subtitle">How big merged PRs were, how many comments they collected before merging, and how long they stayed open.</p>
+      </section>
+
+      <nav class="filters" aria-label="Repository">
+        <div class="seg" id="repo-picker" role="radiogroup" aria-label="Repository"></div>
+        <span class="generated" id="generated"></span>
+      </nav>
+
+      <section class="tiles" id="tiles" aria-label="Last 7 days"></section>
+
+      <section class="chart-block" aria-labelledby="h-age">
+        <h2 id="h-age"><span class="eyebrow">01 · Latency</span>Hours from opening to merge</h2>
+        <p class="note">By merge day. Log scale. The dashed line is the 6-hour target for the median.</p>
+        <div class="chart" id="chart-age"></div>
+      </section>
+
+      <section class="chart-block" aria-labelledby="h-comments">
+        <h2 id="h-comments"><span class="eyebrow">02 · Back-and-forth</span>Comments per merged PR before merge</h2>
+        <p class="note">Conversation comments, reviews with a message, and inline review threads, by merge day.</p>
+        <div class="chart" id="chart-comments"></div>
+      </section>
+
+      <section class="chart-block" aria-labelledby="h-size">
+        <h2 id="h-size"><span class="eyebrow">03 · Size</span>Lines changed per merged PR</h2>
+        <p class="note">Additions plus deletions, by merge day.</p>
+        <div class="chart" id="chart-size"></div>
+      </section>
+
+      <section class="chart-block" aria-labelledby="h-weeks">
+        <h2 id="h-weeks"><span class="eyebrow">By week</span>Weekly medians and p90</h2>
+        <div class="table-wrap"><table id="weeks"></table></div>
+      </section>
+
+      <section class="method" aria-labelledby="h-method">
+        <h2 id="h-method">Method</h2>
+        <p>Source: the GitHub API, every pull request merged into the repository in the last 30 days (UTC), into any base branch. Branch-merge and sync PRs (titles starting “Merge”, “Sync”, “Update Aurora Edge” or “Bring … into”) carry whole trees and are left out. Comments count conversation comments, reviews that carry a message, and inline review threads, each posted before the merge. Bot comments count; a bare approval does not. Percentiles use linear interpolation. Open PRs exclude drafts. Regenerated daily by a GitHub Action.</p>
+        <p>Based on ewb’s original <a href="https://weirdware.io/aurora/pr-stats.html">Aurora Linux PR stats</a> page.</p>
+      </section>
+    </main>
+    <div class="tooltip" id="tooltip" role="status" hidden></div>
+  </div>
+</body>
+</html>
