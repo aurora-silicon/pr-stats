@@ -98,6 +98,24 @@ def complete(repo, n):
             c["pageInfo"] = more["pageInfo"]
     return n
 
+def totals_over(repo, numbers, limit):
+    """PR numbers with more than `limit` items in any comment connection."""
+    over = set()
+    for i in range(0, len(numbers), 50):
+        chunk = numbers[i:i + 50]
+        fields = " ".join(f"p{n}: pullRequest(number: {n}) {{ "
+                          + " ".join(f"{c} {{ totalCount }}" for c in CONNS) + " }"
+                          for n in chunk)
+        d = gql("query($owner: String!, $name: String!) { rateLimit { cost remaining } "
+                "repository(owner: $owner, name: $name) { %s } }" % fields,
+                {"owner": ORG, "name": repo})
+        COST[0] += d["rateLimit"]["cost"]
+        for n in chunk:
+            pr = d["repository"][f"p{n}"]
+            if pr and any(pr[c]["totalCount"] > limit for c in CONNS):
+                over.add(n)
+    return over
+
 def fetch_pr(repo, number):
     d = gql(PR_QUERY, {"owner": ORG, "name": repo, "number": number})
     COST[0] += d["rateLimit"]["cost"]
@@ -148,10 +166,14 @@ def collect(repo, now, prev):
     start = now - dt.timedelta(days=DAYS)
     stamp = lambda t: t.isoformat().replace("+00:00", "Z")
     kept = [r for r in prev.get("merged", []) if r["m"] >= stamp(start)]
-    # Records from before full paging may have stopped at 100 items per
-    # connection; refetch the ones near that bound once.
-    kept = [merged_record(fetch_pr(repo, r["n"])) if r.get("v", 1) < 2 and r["c"] >= 40 else r
-            for r in kept]
+    # Records from before full paging (v 1) read at most 100 items per
+    # connection. One batched totals query tells which of them were complete:
+    # those become v 2 as they are, the rest are refetched in full.
+    old = [r["n"] for r in kept if r.get("v", 1) < 2]
+    if old:
+        over = totals_over(repo, old, 100)
+        kept = [merged_record(fetch_pr(repo, r["n"])) if r["n"] in over
+                else (dict(r, v=2) if r.get("v", 1) < 2 else r) for r in kept]
     skipped = [s for s in prev.get("skippedPrs", []) if s[1] >= stamp(start)]
     if kept:
         # Re-fetch the last two days of the previous run too: search can lag.
